@@ -1,3 +1,4 @@
+
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -52,7 +53,7 @@ builder.Services.AddAuthentication(options =>
         ValidateLifetime = true,
         ValidateIssuerSigningKey = true,
         ValidIssuer = jwtIssuer,
-        IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(builder.Configuration["Jwt:Key"]!))
+        IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey))
     };
 });
 
@@ -113,11 +114,13 @@ using (var scope = app.Services.CreateScope())
         ApplicationDbContext context)
     {
         string adminEmail = "admin@school.com";
-        string password = "Admin@123";
-
         var existingUser = await userManager.FindByEmailAsync(adminEmail);
+
         if (existingUser == null)
         {
+            string password = builder.Configuration["Admin:Password"]
+                ?? throw new InvalidOperationException("Admin password is missing from configuration.");
+
             var adminUser = new AppUser
             {
                 UserName = adminEmail,

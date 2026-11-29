@@ -11,7 +11,7 @@ using Microsoft.AspNetCore.Authorization;
 
 namespace BackendApi.Controllers
 {
-    [ApiController]
+    [ApiController]  
     [Route("api/[controller]")]
     public class AuthController : ControllerBase
     {

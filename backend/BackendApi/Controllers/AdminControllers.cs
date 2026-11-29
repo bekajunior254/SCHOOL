@@ -1,3 +1,4 @@
+
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -27,113 +28,209 @@ namespace BackendApi.Controllers
             _context = context;
         }
 
-        // ✅ Assign Role and Identifier + Auto Insert to Role Table
+        // Assign role, identifier and automatically create role record
         [HttpPost("assign-role-identifier")]
-        public async Task<IActionResult> AssignRoleAndIdentifier([FromBody] AssignRoleAndIdentifierDto dto)
+        public async Task<IActionResult> AssignRoleAndIdentifier(
+            [FromBody] AssignRoleAndIdentifierDto dto)
         {
+            if (dto == null ||
+                string.IsNullOrWhiteSpace(dto.UserId) ||
+                string.IsNullOrWhiteSpace(dto.Role) ||
+                string.IsNullOrWhiteSpace(dto.Identifier))
+            {
+                return BadRequest("UserId, Role and Identifier are required.");
+            }
+
+            var allowedRoles = new[]
+            {
+                "Student",
+                "Teacher",
+                "Parent",
+                "Admin"
+            };
+
+            if (!allowedRoles.Contains(dto.Role))
+                return BadRequest("Invalid role.");
+
+            var identifier = dto.Identifier.Trim();
+
             var user = await _userManager.FindByIdAsync(dto.UserId);
+
             if (user == null)
                 return NotFound("User not found.");
 
-            var roles = await _userManager.GetRolesAsync(user);
-            if (!roles.Contains(dto.Role))
-            {
-                if (!await _roleManager.RoleExistsAsync(dto.Role))
-                    return BadRequest("Invalid role.");
+            if (!await _roleManager.RoleExistsAsync(dto.Role))
+                return BadRequest("The selected role does not exist.");
 
-                await _userManager.AddToRoleAsync(user, dto.Role);
-            }
+            // Check existing roles
+            var existingRoles = await _userManager.GetRolesAsync(user);
 
-            // Set the identifier and username
+            if (existingRoles.Any(r => r != dto.Role))
+                return BadRequest("This user already has a different role assigned.");
+
+            // Check username uniqueness
+            var existingUser = await _userManager.FindByNameAsync(identifier);
+
+            if (existingUser != null && existingUser.Id != user.Id)
+                return BadRequest("This identifier is already assigned to another user.");
+
+            // Check role-specific identifier uniqueness
             switch (dto.Role)
             {
                 case "Student":
-                    user.AdmissionNumber = dto.Identifier;
+                    if (await _userManager.Users.AnyAsync(
+                        u => u.AdmissionNumber == identifier && u.Id != user.Id))
+                        return BadRequest("Admission number is already in use.");
                     break;
+
                 case "Teacher":
-                    user.TeacherID = dto.Identifier;
+                    if (await _userManager.Users.AnyAsync(
+                        u => u.TeacherID == identifier && u.Id != user.Id))
+                        return BadRequest("Teacher ID is already in use.");
                     break;
+
                 case "Parent":
-                    user.ParentID = dto.Identifier;
+                    if (await _userManager.Users.AnyAsync(
+                        u => u.ParentID == identifier && u.Id != user.Id))
+                        return BadRequest("Parent ID is already in use.");
                     break;
-                case "Admin":
-                    // Admins don't have special ID field
-                    break;
-                default:
-                    return BadRequest("Unsupported role.");
             }
 
-            user.UserName = dto.Identifier;
-            var result = await _userManager.UpdateAsync(user);
-            if (!result.Succeeded)
-                return BadRequest(result.Errors);
+            await using var transaction =
+                await _context.Database.BeginTransactionAsync();
 
-            // 🔁 Auto-create corresponding entity
-            switch (dto.Role)
+            try
             {
-                case "Student":
-                    if (!await _context.Students.AnyAsync(s => s.UserId == user.Id))
-                    {
-                        _context.Students.Add(new Student
-                        {
-                            StudentId = Guid.NewGuid().ToString(),
-                            UserId = user.Id,
-                           // GradeLevel = "Unassigned"
-                        });
-                    }
-                    break;
+                // Assign username and role-specific identifier
+                user.UserName = identifier;
 
-                case "Teacher":
-                    if (!await _context.Teachers.AnyAsync(t => t.UserId == user.Id))
-                    {
-                        _context.Teachers.Add(new Teacher
-                        {
-                            TeacherId = Guid.NewGuid().ToString(),
-                            UserId = user.Id,
-                            Department = "Unassigned"
-                        });
-                    }
-                    break;
+                switch (dto.Role)
+                {
+                    case "Student":
+                        user.AdmissionNumber = identifier;
+                        break;
 
-               case "Parent":
-                   /* if (!await _context.Parents.AnyAsync(p => p.UserId == user.Id))
-                    {
-                        _context.Parents.Add(new Parent
-                        {
-                            ParentId = Guid.NewGuid().ToString(),
-                            UserId = user.Id
-                        });
-                    } */
-                    break;
+                    case "Teacher":
+                        user.TeacherID = identifier;
+                        break;
 
-                case "Admin":
-                    if (!await _context.Admins.AnyAsync(a => a.UserId == user.Id))
+                    case "Parent":
+                        user.ParentID = identifier;
+                        break;
+
+                    case "Admin":
+                        break;
+                }
+
+                var updateResult = await _userManager.UpdateAsync(user);
+
+                if (!updateResult.Succeeded)
+                {
+                    await transaction.RollbackAsync();
+                    return BadRequest(updateResult.Errors);
+                }
+
+                // Assign role if not already assigned
+                if (!existingRoles.Contains(dto.Role))
+                {
+                    var roleResult =
+                        await _userManager.AddToRoleAsync(user, dto.Role);
+
+                    if (!roleResult.Succeeded)
                     {
-                        _context.Admins.Add(new Admin
-                        {
-                            AdminId = Guid.NewGuid().ToString(),
-                            UserId = user.Id,
-                            Department = "System"
-                        });
+                        await transaction.RollbackAsync();
+                        return BadRequest(roleResult.Errors);
                     }
-                    break;
+                }
+
+                // Automatically create the corresponding entity
+                switch (dto.Role)
+                {
+                    case "Student":
+                        if (!await _context.Students.AnyAsync(
+                            s => s.UserId == user.Id))
+                        {
+                            _context.Students.Add(new Student
+                            {
+                                StudentId = Guid.NewGuid().ToString(),
+                                UserId = user.Id,
+                                AdmissionNumber = identifier,
+                                Department = "General",
+                                Program = "Undeclared",
+                                Year = 1
+                            });
+                        }
+                        break;
+
+                    case "Teacher":
+                        if (!await _context.Teachers.AnyAsync(
+                            t => t.UserId == user.Id))
+                        {
+                            _context.Teachers.Add(new Teacher
+                            {
+                                TeacherId = Guid.NewGuid().ToString(),
+                                UserId = user.Id,
+                                Department = "Unassigned"
+                            });
+                        }
+                        break;
+
+                    case "Parent":
+                        if (!await _context.Parents.AnyAsync(
+                            p => p.UserId == user.Id))
+                        {
+                            _context.Parents.Add(new Parent
+                            {
+                                ParentId = Guid.NewGuid().ToString(),
+                                UserId = user.Id
+                            });
+                        }
+                        break;
+
+                    case "Admin":
+                        if (!await _context.Admins.AnyAsync(
+                            a => a.UserId == user.Id))
+                        {
+                            _context.Admins.Add(new Admin
+                            {
+                                AdminId = Guid.NewGuid().ToString(),
+                                UserId = user.Id,
+                                Department = "System"
+                            });
+                        }
+                        break;
+                }
+
+                await _context.SaveChangesAsync();
+                await transaction.CommitAsync();
+
+                return Ok(new
+                {
+                    message = "Role and identifier assigned successfully.",
+                    username = user.UserName,
+                    role = dto.Role
+                });
             }
-
-            await _context.SaveChangesAsync();
-            return Ok("Role and identifier assigned, and role entity added.");
+            catch
+            {
+                await transaction.RollbackAsync();
+                throw;
+            }
         }
 
-        // ✅ Get users with no role
+        // Get users who have not yet been assigned a role
         [HttpGet("unassigned-users")]
         public async Task<IActionResult> GetUnassignedUsers()
         {
-            var allUsers = _userManager.Users.ToList();
+            var allUsers = await _userManager.Users.ToListAsync();
+
             var unassignedUsers = new List<object>();
 
             foreach (var user in allUsers)
             {
                 var roles = await _userManager.GetRolesAsync(user);
-                if (roles == null || !roles.Any())
+
+                if (!roles.Any())
                 {
                     unassignedUsers.Add(new
                     {
@@ -148,21 +245,23 @@ namespace BackendApi.Controllers
             return Ok(unassignedUsers);
         }
 
-        // ✅ Admin dashboard stats
+        // Admin dashboard statistics
         [HttpGet("stats")]
         public async Task<IActionResult> GetDashboardStats()
         {
             var studentCount = await _context.Students.CountAsync();
             var teacherCount = await _context.Teachers.CountAsync();
-           // var parentCount = await _context.Parents.CountAsync();
+            var parentCount = await _context.Parents.CountAsync();
             var adminCount = await _context.Admins.CountAsync();
+            var courseCount = await _context.Courses.CountAsync();
 
             return Ok(new
             {
                 totalStudents = studentCount,
                 totalTeachers = teacherCount,
-               // totalParents = parentCount,
-                totalAdmins = adminCount
+                totalParents = parentCount,
+                totalAdmins = adminCount,
+                totalCourses = courseCount
             });
         }
     }

@@ -124,6 +124,22 @@ namespace BackendApi.Migrations
                     b.ToTable("AspNetUsers", (string)null);
                 });
 
+            modelBuilder.Entity("BackendApi.Models.Parent", b =>
+                {
+                    b.Property<string>("ParentId")
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(450)");
+
+                    b.HasKey("ParentId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("Parents");
+                });
+
             modelBuilder.Entity("BackendApi.Models.Student", b =>
                 {
                     b.Property<string>("StudentId")
@@ -337,7 +353,33 @@ namespace BackendApi.Migrations
                     b.ToTable("AspNetUserTokens", (string)null);
                 });
 
+            modelBuilder.Entity("ParentStudent", b =>
+                {
+                    b.Property<string>("ParentId")
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<string>("StudentsStudentId")
+                        .HasColumnType("nvarchar(450)");
+
+                    b.HasKey("ParentId", "StudentsStudentId");
+
+                    b.HasIndex("StudentsStudentId");
+
+                    b.ToTable("ParentStudents", (string)null);
+                });
+
             modelBuilder.Entity("BackendApi.Models.Admin", b =>
+                {
+                    b.HasOne("BackendApi.Models.AppUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("BackendApi.Models.Parent", b =>
                 {
                     b.HasOne("BackendApi.Models.AppUser", "User")
                         .WithMany()
@@ -428,6 +470,21 @@ namespace BackendApi.Migrations
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("ParentStudent", b =>
+                {
+                    b.HasOne("BackendApi.Models.Parent", null)
+                        .WithMany()
+                        .HasForeignKey("ParentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("BackendApi.Models.Student", null)
+                        .WithMany()
+                        .HasForeignKey("StudentsStudentId")
+                        .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
                 });
 #pragma warning restore 612, 618

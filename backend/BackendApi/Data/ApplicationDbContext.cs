@@ -1,6 +1,8 @@
+
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using BackendApi.Models;
+using System.Collections.Generic;
 
 namespace BackendApi.Data
 {
@@ -15,38 +17,68 @@ namespace BackendApi.Data
         public DbSet<Teacher> Teachers { get; set; }
         public DbSet<Student> Students { get; set; }
         public DbSet<Course> Courses { get; set; }
+        public DbSet<Parent> Parents { get; set; }
 
         protected override void OnModelCreating(ModelBuilder builder)
         {
             base.OnModelCreating(builder);
 
-            // Configure Teacher-AppUser relationship
+            // Teacher-AppUser relationship
             builder.Entity<Teacher>()
                 .HasOne(t => t.User)
-                .WithMany() // AppUser can have multiple related entities, but no navigation back
+                .WithMany()
                 .HasForeignKey(t => t.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
 
-            // Configure Admin-AppUser relationship (if you have similar issue with Admin)
+            // Admin-AppUser relationship
             builder.Entity<Admin>()
                 .HasOne(a => a.User)
                 .WithMany()
                 .HasForeignKey(a => a.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
 
-            // Configure Student-AppUser relationship (if you have similar issue with Student)
+            // Student-AppUser relationship
             builder.Entity<Student>()
                 .HasOne(s => s.User)
                 .WithMany()
                 .HasForeignKey(s => s.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
 
-            // Setup Course–Teacher relationship
+            // Course-Teacher relationship
             builder.Entity<Course>()
                 .HasOne(c => c.Teacher)
                 .WithMany()
                 .HasForeignKey(c => c.UserId)
                 .OnDelete(DeleteBehavior.SetNull);
+
+            // Parent-AppUser relationship
+            builder.Entity<Parent>()
+                .HasOne(p => p.User)
+                .WithMany()
+                .HasForeignKey(p => p.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            // Parent-Student many-to-many relationship
+            builder.Entity<Parent>()
+                .HasMany(p => p.Students)
+                .WithMany()
+                .UsingEntity<Dictionary<string, object>>(
+                    "ParentStudent",
+                    right => right
+                        .HasOne<Student>()
+                        .WithMany()
+                        .HasForeignKey("StudentsStudentId")
+                        .OnDelete(DeleteBehavior.NoAction),
+                    left => left
+                        .HasOne<Parent>()
+                        .WithMany()
+                        .HasForeignKey("ParentId")
+                        .OnDelete(DeleteBehavior.Cascade),
+                    join =>
+                    {
+                        join.ToTable("ParentStudents");
+                        join.HasKey("ParentId", "StudentsStudentId");
+                    });
         }
     }
 }

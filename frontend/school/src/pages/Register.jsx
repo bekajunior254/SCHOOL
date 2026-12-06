@@ -24,7 +24,15 @@ export default function Register() {
       alert("Registration successful!");
       navigate("/login");
     } catch (error) {
-      alert("Registration failed.");
+      console.error("Registration error:", error.response?.data || error.message);
+ 
+      const details = error.response?.data;
+
+      alert(
+        details
+          ? JSON.stringify(details)
+          : "Registration failed:" + error.message
+      );
     }
   };
 

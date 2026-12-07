@@ -218,6 +218,105 @@ namespace BackendApi.Controllers
             }
         }
 
+
+        //Create an official student registration record
+        [HttpPost("create-registration-record")]
+        public async Task<IActionResult> CreateRegistrationRecord(
+            [FromBody] CreateRegistrationRecordDto dto)
+        {
+            if (dto == null ||
+               string.IsNullOrWhiteSpace(dto.FirstName) ||
+               string.IsNullOrWhiteSpace(dto.LastName) ||
+               string.IsNullOrWhiteSpace(dto.Email) ||
+               string.IsNullOrWhiteSpace(dto.Identifier) ||
+               string.IsNullOrWhiteSpace(dto.Role))
+            {
+                return BadRequest("First name, last name, email, identifier, and role are required.");
+            }
+
+            var email = dto.Email.Trim().ToLowerInvariant();
+            var identifier = dto.Identifier.Trim();
+            var role = dto.Role.Trim();
+
+
+            //Validate email format
+            if (!new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(email))
+            {
+                return BadRequest("Please provide a valid email address.");
+            }
+
+            //Student registration is implemented first
+            if (!string.Equals(role, "Student", StringComparison.OrdinalIgnoreCase))
+            {
+                return BadRequest("Currently, only student registration records are supported.");
+            }
+
+
+            //Check whether this emmail already belongs to an Identity account
+            var existingUserByEmail = await _userManager.FindByEmailAsync(email);
+
+            if (existingUserByEmail != null)
+            {
+                return BadRequest("This email address is already associated with an account.");
+            }
+
+            //Check whether this email already exists in a pending registration records
+            if (await _context.PendingRegistrations.AnyAsync(p => p.Email == email))
+            {
+                return BadRequest("This email address already has a registration record.");
+            }
+
+            // Check whether the admission number is alredy registered
+            if (await _context.PendingRegistrations.AnyAsync(p => p.Role == "Student" && p.Identifier == identifier))
+            {
+                return BadRequest("This admission number already has a registration record.");
+            }
+
+            if (await _userManager.Users.AnyAsync(u => u.AdmissionNumber == identifier))
+            {
+                return BadRequest("This admission number is already assigned to an account.");
+            }
+
+            if (await _context.Students.AnyAsync(s => s.AdmissionNumber == identifier))
+            {
+                return BadRequest("This admission number is already assigned to a student.");
+            }
+
+
+            //Create the official registration record
+            var registrationRecord = new PendingRegistration
+            {
+                FirstName = dto.FirstName.Trim(),
+                LastName = dto.LastName.Trim(),
+                Email = email,
+                Identifier = identifier,
+                Role = "Student",
+                Department = dto.Department?.Trim(),
+                Program = dto.Program?.Trim(),
+                Year = dto.Year,
+                CreatedAt = DateTime.UtcNow
+            };
+
+
+
+            _context.PendingRegistrations.Add(registrationRecord);
+
+
+            await _context.SaveChangesAsync();
+
+
+            return Ok(new
+            {
+                message = "Student registration record created successfully.",
+                registrationRecordId = registrationRecord.Id,
+                studentName = $"{registrationRecord.FirstName} {registrationRecord.LastName}",
+                admissionNumber = registrationRecord.Identifier,
+                email = registrationRecord.Email,
+            });
+
+        }
+
+
         // Get users who have not yet been assigned a role
         [HttpGet("unassigned-users")]
         public async Task<IActionResult> GetUnassignedUsers()
